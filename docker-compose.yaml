@@ -1,0 +1,81 @@
+services:
+  user-db:
+    image: postgres:16-alpine
+    container_name: sclab5-user-db
+    environment:
+      POSTGRES_DB: ${USER_POSTGRES_DB:-user_db}
+      POSTGRES_USER: ${USER_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${USER_POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5433:5432"
+    volumes:
+      - user_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${USER_POSTGRES_USER:-postgres} -d ${USER_POSTGRES_DB:-user_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  expense-db:
+    image: postgres:16-alpine
+    container_name: sclab5-expense-db
+    environment:
+      POSTGRES_DB: ${EXPENSE_POSTGRES_DB:-expense_db}
+      POSTGRES_USER: ${EXPENSE_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${EXPENSE_POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5434:5432"
+    volumes:
+      - expense_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${EXPENSE_POSTGRES_USER:-postgres} -d ${EXPENSE_POSTGRES_DB:-expense_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    container_name: sclab5-user-service
+    depends_on:
+      user-db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8081
+      GRPC_PORT: 9090
+      SPRING_DATASOURCE_URL: jdbc:postgresql://user-db:5432/${USER_POSTGRES_DB:-user_db}
+      SPRING_DATASOURCE_USERNAME: ${USER_POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${USER_POSTGRES_PASSWORD:-postgres}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-docker-dev-jwt-secret-key-change-me}
+    ports:
+      - "8081:8081"
+      - "9090:9090"
+    restart: unless-stopped
+
+  expense-service:
+    build:
+      context: .
+      dockerfile: expense-service/Dockerfile
+    container_name: sclab5-expense-service
+    depends_on:
+      expense-db:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://expense-db:5432/${EXPENSE_POSTGRES_DB:-expense_db}
+      SPRING_DATASOURCE_USERNAME: ${EXPENSE_POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${EXPENSE_POSTGRES_PASSWORD:-postgres}
+      USER_SERVICE_GRPC_HOST: user-service
+      USER_SERVICE_GRPC_PORT: 9090
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  user_db_data:
+  expense_db_data:
